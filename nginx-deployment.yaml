@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-failover-demo-html
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html>
+      <head><title>ArgoCD Failover Test</title></head>
+      <body>
+        <h1>this is a test for ArgoCD failover, primary region is us-east-2 and secondary DR region is us-west-1</h1>
+      </body>
+    </html>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-failover-demo
+  labels:
+    app: nginx-failover-demo
+spec:
+  # replicas is intentionally omitted: the HorizontalPodAutoscaler below owns
+  # the replica count (min 4, max 100) so Argo CD does not fight it.
+  selector:
+    matchLabels:
+      app: nginx-failover-demo
+  template:
+    metadata:
+      labels:
+        app: nginx-failover-demo
+    spec:
+      containers:
+        - name: nginx
+          image: public.ecr.aws/nginx/nginx-unprivileged:stable
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+          volumeMounts:
+            - name: html
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+      volumes:
+        - name: html
+          configMap:
+            name: nginx-failover-demo-html
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-failover-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: nginx-failover-demo
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nginx-failover-demo
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nginx-failover-demo
+  minReplicas: 4
+  maxReplicas: 100
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
