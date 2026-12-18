@@ -62,8 +62,15 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nginx-failover-demo
+  annotations:
+    # Public, unencrypted HTTP on port 80, open to the internet (0.0.0.0/0).
+    # Accepted risk for a static demo page. Prefer HTTPS (CloudFront or an
+    # ACM certificate) for anything beyond a demo.
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
 spec:
-  type: ClusterIP
+  type: LoadBalancer
+  # EKS Auto Mode's built-in load balancer controller (creates an NLB).
+  loadBalancerClass: eks.amazonaws.com/nlb
   selector:
     app: nginx-failover-demo
   ports:
